@@ -3,7 +3,7 @@ name = "pqcheck"
 version = "0.1.0"
 edition = "2024"
 description = "Checks which key exchange group a TLS server picks: ML-KEM hybrid, P-384, or neither"
-license = "MIT"
+license = "Apache-2.0"
 publish = false
 
 [dependencies]

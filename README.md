@@ -81,3 +81,7 @@ page shows that the scan is still running.
 
 Push this directory to a GitHub repository, enable Pages for the root of the default branch, and
 point a `CNAME` record for `p256.we-have-a-problem.com` at `<user>.github.io`.
+
+## License
+
+Apache License 2.0. See `LICENSE` and `NOTICE`.
