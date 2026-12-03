@@ -59,27 +59,18 @@
 
 <p>Traffic recorded now can be decrypted later, so key exchange is the first thing to fix. Read more in <a href="https://blog.mozilla.org/en/mozilla/post-quantum-transition/">Mozilla's announcement</a>, the <a href="https://openai.com/index/joint-statement-post-quantum-cryptography/">joint industry statement</a> and <a href="https://blog.cloudflare.com/project-quantum-leap/">Cloudflare's plan</a>.</p>
 
-<h2 id="site"><a href="#site">Check a website</a></h2>
-
-<form id="check-form">
-  <input id="check-host" type="text" name="host" placeholder="example.com" aria-label="Website to check" autocomplete="off" autocapitalize="none" spellcheck="false" required>
-  <button type="submit">Check</button>
-</form>
-<div id="check-result" aria-live="polite"></div>
-
-<p>The checker offers the site three key exchanges in a single TLS handshake and reports the one it picks:</p>
+<p>This page scores a TLS key exchange three ways:</p>
 <ul>
   <li>✅ <strong>Pass</strong>: the post-quantum hybrid <code>X25519MLKEM768</code>.</li>
   <li>⚠️ <strong>Moderate</strong>: the larger classical curve <code>P-384</code>. An interim measure, not post-quantum.</li>
   <li>❌ <strong>Fail</strong>: anything else, usually <code>X25519</code> or <code>P-256</code>.</li>
 </ul>
-<p>A site that negotiates TLS 1.2 also gets a warning, whatever its score: the hybrid needs TLS 1.3.</p>
 
 <h2 id="browser"><a href="#browser">Check your browser</a></h2>
 
 <div id="browser-result" aria-live="polite"><p class="pending">Checking…</p></div>
 
-<p>The same score, for the connection your browser just made to the checker, which prefers <code>X25519MLKEM768</code>, then <code>P-384</code>. A browser that does not negotiate the hybrid gets a warning for each of the two it sent no key share for, since many servers only use a group the browser sent a share for.</p>
+<p>Browsers have supported <code>X25519MLKEM768</code> for some time: Firefox since version 132 (October 2024), Chrome and Edge since version 131 (November 2024), and Safari since iOS 26 and macOS 26 (September 2025). If your browser is up to date and does not pass, the likely cause is a middlebox or endpoint protection software intercepting your connections.</p>
 
 <h2 id="top"><a href="#top">Top sites without post-quantum key exchange</a></h2>
 
@@ -96,10 +87,19 @@
 </table>
 <p><small id="top-summary"></small></p>
 
-<h2 id="fix"><a href="#fix">What should I do?</a></h2>
+<h2 id="site"><a href="#site">Check a website</a></h2>
 
+<form id="check-form">
+  <input id="check-host" type="text" name="host" placeholder="example.com" aria-label="Website to check" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+  <button type="submit">Check</button>
+</form>
+<div id="check-result" aria-live="polite"></div>
+
+<p>The checker offers the site <code>X25519MLKEM768</code>, <code>P-384</code> and <code>X25519</code> in a single TLS handshake and reports the one it picks. A site that negotiates TLS 1.2 also gets a warning: the hybrid needs TLS 1.3.</p>
+
+<p>If your site does not pass:</p>
 <ul>
-  <li><strong>Enable <code>X25519MLKEM768</code>.</strong> It has been in Firefox since 2024 and is widely available in server software.</li>
+  <li><strong>Enable <code>X25519MLKEM768</code>.</strong> It is widely available in server software.</li>
   <li><strong>If you cannot yet, prefer <code>P-384</code></strong> over X25519 and P-256. This works on TLS 1.2 servers too.</li>
   <li><strong>Automate certificate renewal</strong>, for example with ACME, so that certificates can be replaced quickly when post-quantum certificates arrive.</li>
 </ul>
