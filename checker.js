@@ -136,7 +136,9 @@ async function loadTop() {
     ['p384', VERDICTS.moderate.icon + ' P-384'],
     ['neither', VERDICTS.fail.icon + ' Neither'],
   ].map(([key, label]) => ({ key, row: el('tr', null, el('td', null, label)) }));
-  for (const bucket of list.stats) {
+  // The API also reports the top 100; the page shows only the whole scan.
+  const buckets = list.stats.slice(-1);
+  for (const bucket of buckets) {
     head.append(el('th', null, 'Top ' + bucket.top.toLocaleString()));
     for (const line of lines) {
       const share = bucket.reached ? Math.round(100 * bucket[line.key] / bucket.reached) + '%' : '–';
@@ -147,7 +149,7 @@ async function loadTop() {
   document.querySelector('#top-stats tbody').replaceChildren(...lines.map((line) => line.row));
 
   const when = new Date(list.updated_at * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
-  const reached = list.stats.map((b) => b.reached.toLocaleString() + ' of the top ' + b.top.toLocaleString()).join(' and ');
+  const reached = buckets.map((b) => b.reached.toLocaleString() + ' of the top ' + b.top.toLocaleString()).join(' and ');
   summary.textContent = 'Scanned ' + when + '. Ranks are from the Tranco list. Percentages are of the sites that answered a TLS handshake on port 443: ' + reached + '.';
 }
 
