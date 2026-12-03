@@ -3,6 +3,7 @@
 //! not negotiate an ML-KEM hybrid.
 
 mod probe;
+mod stats;
 mod top;
 
 use std::collections::HashMap;
@@ -12,7 +13,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 use axum::extract::{Query, State};
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Extension, Json, Router};
@@ -33,6 +34,7 @@ use tokio::sync::Semaphore;
 use tokio_rustls::LazyConfigAcceptor;
 
 use probe::Report;
+use stats::SiteCheck;
 
 #[derive(Parser)]
 #[command(version, about)]
@@ -69,7 +71,7 @@ struct ServeArgs {
     /// Value of Access-Control-Allow-Origin.
     #[arg(long, env = "PQCHECK_ALLOW_ORIGIN", default_value = "https://p256.we-have-a-problem.com")]
     allow_origin: String,
-    /// Directory for the cached top list.
+    /// Directory for the cached top list and the statistics.
     #[arg(long, env = "PQCHECK_STATE_DIR", default_value = ".")]
     state_dir: PathBuf,
     /// How many sites without an ML-KEM hybrid to list.
@@ -108,6 +110,7 @@ struct AppState {
     checks_per_minute: f64,
     probes: Semaphore,
     top: top::Shared,
+    stats: Arc<stats::Recorder>,
     allow_origin: HeaderValue,
 }
 
@@ -117,6 +120,8 @@ struct ConnInfo {
     peer: IpAddr,
     /// None over plain HTTP.
     tls: Option<Report>,
+    /// Groups the browser was warned it sent no key share for.
+    missing_shares: Vec<&'static str>,
 }
 
 fn error(status: StatusCode, message: &str) -> Response {
@@ -182,29 +187,51 @@ async fn check(
 ) -> Response {
     let host = match probe::normalize_host(&q.host) {
         Ok(h) => h,
-        Err(e) => return error(StatusCode::BAD_REQUEST, &e),
+        Err(e) => {
+            state.stats.site_check(SiteCheck::InvalidHostname);
+            return error(StatusCode::BAD_REQUEST, &e);
+        }
     };
     if let Some(hit) = state.cached(&host) {
+        state.stats.site_check(SiteCheck::ServedFromCache);
         return Json(hit).into_response();
     }
     if !state.allow(conn.peer) {
+        state.stats.site_check(SiteCheck::RateLimited);
         return error(StatusCode::TOO_MANY_REQUESTS, "too many checks, try again in a minute");
     }
     let Ok(_permit) = state.probes.try_acquire() else {
+        state.stats.site_check(SiteCheck::Busy);
         return error(StatusCode::SERVICE_UNAVAILABLE, "the checker is busy, try again shortly");
     };
     let report = Report::from_probe(&probe::probe_host(&host).await);
+    state.stats.site_check(SiteCheck::Probed(&report));
     let response = CheckResponse { host, checked_at: top::now(), report };
     state.store(&response);
     Json(response).into_response()
 }
 
 /// The key exchange this very connection negotiated: a check of the caller's browser.
-async fn me(Extension(conn): Extension<ConnInfo>) -> Response {
+async fn me(State(state): State<Arc<AppState>>, Extension(conn): Extension<ConnInfo>, headers: HeaderMap) -> Response {
     match conn.tls {
-        Some(report) => Json(report).into_response(),
+        Some(report) => {
+            let user_agent = headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok());
+            state.stats.browser_check(&report, &conn.missing_shares, user_agent);
+            Json(report).into_response()
+        }
         None => error(StatusCode::NOT_IMPLEMENTED, "this server is running without TLS"),
     }
+}
+
+/// Aggregate counters as a page. Not linked from the site.
+async fn statistics_page(State(state): State<Arc<AppState>>) -> Response {
+    axum::response::Html(stats::render(&state.stats.snapshot())).into_response()
+}
+
+/// The same counters as JSON.
+async fn statistics_json(State(state): State<Arc<AppState>>) -> Response {
+    let json = serde_json::to_string_pretty(&state.stats.snapshot()).expect("serializable");
+    ([(header::CONTENT_TYPE, "application/json")], json).into_response()
 }
 
 async fn top_list(State(state): State<Arc<AppState>>) -> Response {
@@ -334,12 +361,13 @@ async fn peek_first_record(tcp: &TcpStream) -> Option<Vec<u8>> {
 }
 
 /// Score the browser's connection. `shares` are the groups it sent key shares for, if known.
-fn tls_report(conn: &rustls::ServerConnection, shares: Option<Vec<u16>>) -> Report {
+fn tls_report(conn: &rustls::ServerConnection, shares: Option<Vec<u16>>) -> (Report, Vec<&'static str>) {
     let version = conn.protocol_version().map_or(0, u16::from);
     let group = conn.negotiated_key_exchange_group().map(|g| u16::from(g.name()));
     let cipher = conn.negotiated_cipher_suite().map(|s| format!("{:?}", s.suite()));
     let hrr = conn.handshake_kind() == Some(HandshakeKind::FullWithHelloRetryRequest);
     let mut report = Report::new(version, group, cipher, hrr);
+    let mut missing_shares = Vec::new();
     // This server asks for the hybrid or P-384 whenever the client lists them. Many servers
     // instead use a group the client sent a key share for, so a missing share is flagged even
     // when this handshake got P-384. TLS 1.2 has no key shares.
@@ -362,6 +390,7 @@ fn tls_report(conn: &rustls::ServerConnection, shares: Option<Vec<u16>>) -> Repo
             }
             if sent(wanted) == Some(false) {
                 report.warnings.push(format!("Your browser did not send a key share for {name}."));
+                missing_shares.push(name);
             }
         }
         if let Some(sent) = shares.as_ref().filter(|s| !s.is_empty() && !report.warnings.is_empty()) {
@@ -369,7 +398,7 @@ fn tls_report(conn: &rustls::ServerConnection, shares: Option<Vec<u16>>) -> Repo
             report.warnings.push(format!("Key shares sent: {names}."));
         }
     }
-    report
+    (report, missing_shares)
 }
 
 async fn serve_connection<IO>(io: IO, app: Router, info: ConnInfo)
@@ -395,8 +424,10 @@ async fn serve(args: ServeArgs) -> Result<(), String> {
         checks_per_minute: f64::from(args.checks_per_minute.max(1)),
         probes: Semaphore::new(MAX_CONCURRENT_PROBES),
         top: Arc::new(RwLock::new(None)),
+        stats: stats::Recorder::load(args.state_dir.join("stats.json")),
         allow_origin,
     });
+    tokio::spawn(state.stats.clone().save_periodically());
     tokio::spawn(top::run(
         state.top.clone(),
         top::Config {
@@ -411,6 +442,8 @@ async fn serve(args: ServeArgs) -> Result<(), String> {
         .route("/api/check", get(check))
         .route("/api/me", get(me))
         .route("/api/top", get(top_list))
+        .route("/statistics", get(statistics_page))
+        .route("/statistics.json", get(statistics_json))
         .route("/healthz", get(|| async { "ok" }))
         .layer(axum::middleware::from_fn_with_state(state.clone(), headers))
         .with_state(state);
@@ -447,7 +480,7 @@ async fn serve(args: ServeArgs) -> Result<(), String> {
             let _permit = permit;
             let peer = peer.ip();
             let Some(tiers) = tls else {
-                return serve_connection(tcp, app, ConnInfo { peer, tls: None }).await;
+                return serve_connection(tcp, app, ConnInfo { peer, tls: None, missing_shares: Vec::new() }).await;
             };
             let shares = peek_first_record(&tcp).await.and_then(|r| probe::client_key_share_groups(&r));
             let handshake = async {
@@ -458,8 +491,8 @@ async fn serve(args: ServeArgs) -> Result<(), String> {
             let Ok(Some(stream)) = tokio::time::timeout(Duration::from_secs(10), handshake).await else {
                 return;
             };
-            let tls = Some(tls_report(stream.get_ref().1, shares));
-            serve_connection(stream, app, ConnInfo { peer, tls }).await;
+            let (report, missing_shares) = tls_report(stream.get_ref().1, shares);
+            serve_connection(stream, app, ConnInfo { peer, tls: Some(report), missing_shares }).await;
         });
     }
 }

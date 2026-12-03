@@ -13,9 +13,9 @@ const VERDICTS = {
 };
 
 const EXPLAIN = {
-  pass: 'Post-quantum hybrid key exchange.',
-  moderate: 'P-384: stronger than a 256-bit curve, but not post-quantum.',
-  fail: 'Neither the post-quantum hybrid nor P-384.',
+  pass: 'This is post-quantum hybrid key exchange.',
+  moderate: 'P-384 is stronger than a 256-bit curve, but it is not post-quantum.',
+  fail: 'This is neither the post-quantum hybrid nor P-384.',
 };
 
 function el(tag, props, ...children) {

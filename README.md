@@ -45,6 +45,16 @@ share for. The P-384 warning is dropped when the hybrid was negotiated.
 The checker only connects to port 443 on public addresses, limits each client to 20 checks a
 minute, and does not log the hosts checked or client addresses.
 
+## Statistics
+
+The API host serves a page of usage counts at `/statistics`, and the same data at
+`/statistics.json`. Nothing links to it. It is unlisted, not protected: anyone who knows the
+address can read it.
+
+Only totals are kept, in `stats.json` in the state directory: browser checks by result, key
+exchange, TLS version and browser family; site checks by outcome and result; and requests per
+day for the last 90 days. No hostnames, client addresses or User-Agent strings are stored.
+
 ## Running locally
 
 ```
