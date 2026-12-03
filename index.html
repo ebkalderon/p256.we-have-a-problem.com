@@ -77,6 +77,8 @@
 
 <p>Browsers have supported <code>X25519MLKEM768</code> for some time: <a href="https://www.firefox.com/en-US/firefox/132.0/releasenotes/">Firefox since version 132</a> (October 2024), <a href="https://security.googleblog.com/2024/09/a-new-path-for-kyber-on-web.html">Chrome</a> and <a href="https://learn.microsoft.com/en-us/deployedge/microsoft-edge-relnote-archive-stable-channel#version-1310290348-november-14-2024">Edge</a> since version 131 (November 2024), and <a href="https://support.apple.com/en-us/122756">Safari since iOS 26 and macOS 26</a> (September 2025). If your browser is up to date and does not pass, the likely cause is a middlebox or endpoint protection software intercepting your connections.</p>
 
+<p>To test curl, run <code>curl https://p256-api.we-have-a-problem.com/api/me</code> and read the <code>verdict</code> and <code>group</code> it reports.</p>
+
 <h2 id="top"><a href="#top">Top sites without post-quantum key exchange</a></h2>
 
 <table id="top-stats">
@@ -87,8 +89,8 @@
 <p>The highest-ranked sites that did not negotiate the hybrid:</p>
 
 <table id="top-sites">
-  <thead><tr><th>Rank</th><th>Site</th><th>Key exchange</th><th>Result</th></tr></thead>
-  <tbody><tr><td colspan="4" class="pending">Loading…</td></tr></tbody>
+  <thead><tr><th>Rank</th><th>Site</th><th>Key exchange</th><th>TLS</th><th>Result</th></tr></thead>
+  <tbody><tr><td colspan="5" class="pending">Loading…</td></tr></tbody>
 </table>
 <p><small id="top-summary"></small></p>
 

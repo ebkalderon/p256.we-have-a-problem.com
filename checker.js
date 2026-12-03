@@ -36,11 +36,6 @@ async function api(path) {
   return body;
 }
 
-function describe(report) {
-  const hrr = report.hrr ? ' (after a HelloRetryRequest)' : '';
-  return report.group + ', ' + report.tls_version + hrr;
-}
-
 // A result box for a report from /api/check or /api/me. `subject` is "example.com" or
 // "Your browser".
 function resultBox(subject, report) {
@@ -104,29 +99,30 @@ async function loadTop() {
   try {
     list = await api('/api/top');
   } catch (e) {
-    body.replaceChildren(el('tr', null, el('td', { colSpan: 4, className: 'pending' }, e.message)));
+    body.replaceChildren(el('tr', null, el('td', { colSpan: 5, className: 'pending' }, e.message)));
     document.querySelector('#top-stats tbody').replaceChildren(el('tr', null, el('td', { className: 'pending' }, e.message)));
     return;
   }
   const rows = list.sites.map((site) => {
     const v = VERDICTS[site.verdict];
-    const link = el('a', { href: '?host=' + encodeURIComponent(site.host) + '#site' }, site.domain);
+    const link = el('a', { href: '?host=' + encodeURIComponent(site.host) + '#site' }, site.host);
     link.addEventListener('click', (event) => {
       event.preventDefault();
       input.value = site.host;
       document.getElementById('site').scrollIntoView();
       checkSite(site.host);
     });
-    const warning = site.warnings.length ? ' ⚠️' : '';
+    const oldTls = site.tls_version !== 'TLS 1.3';
     return el('tr', null,
       el('td', null, String(site.rank)),
       el('td', null, link),
-      el('td', null, describe(site) + warning),
+      el('td', null, site.group),
+      el('td', oldTls ? { className: 'warn' } : null, site.tls_version.replace('TLS ', '') + (oldTls ? ' ⚠️' : '')),
       el('td', { className: v.cls }, v.icon + ' ' + v.label));
   });
   body.replaceChildren(...rows);
   if (!rows.length) {
-    body.replaceChildren(el('tr', null, el('td', { colSpan: 4, className: 'good' }, 'Every site scanned negotiated the hybrid.')));
+    body.replaceChildren(el('tr', null, el('td', { colSpan: 5, className: 'good' }, 'Every site scanned negotiated the hybrid.')));
   }
   const head = el('tr', null, el('th', null, 'Negotiated'));
   const lines = [
@@ -146,7 +142,7 @@ async function loadTop() {
 
   const when = new Date(list.updated_at * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
   const reached = list.stats.map((b) => b.reached.toLocaleString() + ' of the top ' + b.top.toLocaleString()).join(' and ');
-  summary.textContent = 'Scanned ' + when + '. Percentages are of the sites that answered a TLS handshake on port 443: ' + reached + '.';
+  summary.textContent = 'Scanned ' + when + '. Ranks are from the Tranco list. Percentages are of the sites that answered a TLS handshake on port 443: ' + reached + '.';
 }
 
 const linked = new URLSearchParams(location.search).get('host');

@@ -75,7 +75,7 @@ struct ServeArgs {
     #[arg(long, env = "PQCHECK_STATE_DIR", default_value = ".")]
     state_dir: PathBuf,
     /// How many sites without an ML-KEM hybrid to list.
-    #[arg(long, default_value_t = 10)]
+    #[arg(long, default_value_t = 15)]
     top_count: usize,
     /// How many Tranco ranks to scan. Scores are reported for the top 100, the top 1000, and
     /// this many.

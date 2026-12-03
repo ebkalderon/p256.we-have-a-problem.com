@@ -141,11 +141,11 @@ impl Report {
 
 pub fn group_name(id: u16) -> String {
     match id {
-        0x0017 => "secp256r1 (P-256)".into(),
-        0x0018 => "secp384r1 (P-384)".into(),
-        0x0019 => "secp521r1 (P-521)".into(),
-        0x001D => "x25519".into(),
-        0x001E => "x448".into(),
+        0x0017 => "P-256".into(),
+        0x0018 => "P-384".into(),
+        0x0019 => "P-521".into(),
+        0x001D => "X25519".into(),
+        0x001E => "X448".into(),
         0x0100..=0x0104 => "ffdhe (finite field Diffie-Hellman)".into(),
         0x11EB => "SecP256r1MLKEM768".into(),
         0x11EC => "X25519MLKEM768".into(),
