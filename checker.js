@@ -1,0 +1,158 @@
+'use strict';
+
+// The checker API. It terminates TLS itself, so it can report what this browser negotiated.
+// When the page is opened from localhost, a local `pqcheck serve` is used instead.
+const API = ['localhost', '127.0.0.1'].includes(location.hostname)
+  ? 'http://127.0.0.1:8256'
+  : 'https://p256-api.we-have-a-problem.com';
+
+const VERDICTS = {
+  pass: { cls: 'good', icon: '✅', label: 'Pass' },
+  moderate: { cls: 'warn', icon: '⚠️', label: 'Moderate' },
+  fail: { cls: 'bad', icon: '❌', label: 'Fail' },
+};
+
+const EXPLAIN = {
+  pass: 'Post-quantum hybrid key exchange.',
+  moderate: 'P-384: stronger than a 256-bit curve, but not post-quantum.',
+  fail: 'Neither the post-quantum hybrid nor P-384.',
+};
+
+function el(tag, props, ...children) {
+  const node = Object.assign(document.createElement(tag), props || {});
+  node.append(...children);
+  return node;
+}
+
+async function api(path) {
+  let response;
+  try {
+    response = await fetch(API + path, { cache: 'no-store' });
+  } catch (e) {
+    throw new Error('Could not reach the checker. Try again shortly.');
+  }
+  const body = await response.json().catch(() => null);
+  if (!response.ok) throw new Error((body && body.error) || 'The checker returned an error.');
+  return body;
+}
+
+function describe(report) {
+  const hrr = report.hrr ? ' (after a HelloRetryRequest)' : '';
+  return report.group + ', ' + report.tls_version + hrr;
+}
+
+// A result box for a report from /api/check or /api/me. `subject` is "example.com" or
+// "Your browser".
+function resultBox(subject, report) {
+  if (report.verdict === 'error') {
+    return el('div', { className: 'result' },
+      el('p', null, el('strong', null, 'No result for ' + subject + '. '), report.error + '.'));
+  }
+  const v = VERDICTS[report.verdict];
+  const box = el('div', { className: 'result ' + v.cls },
+    el('p', null, v.icon + ' ', el('strong', null, v.label + ': '), subject + ' negotiated ', el('code', null, report.group), '.'),
+    el('p', null, el('small', null, EXPLAIN[report.verdict] + ' ' + report.tls_version + (report.cipher ? ', ' + report.cipher : '') + (report.hrr ? ', after a HelloRetryRequest' : '') + '.')));
+  for (const warning of report.warnings) {
+    box.append(el('p', null, '⚠️ ' + warning));
+  }
+  return box;
+}
+
+function message(text, cls) {
+  return el('p', { className: cls || 'bad' }, text);
+}
+
+const form = document.getElementById('check-form');
+const input = document.getElementById('check-host');
+const siteResult = document.getElementById('check-result');
+let latest = 0;
+
+async function checkSite(host) {
+  const mine = ++latest;
+  siteResult.replaceChildren(message('Checking ' + host + '…', 'pending'));
+  let node;
+  try {
+    const report = await api('/api/check?host=' + encodeURIComponent(host));
+    node = resultBox(report.host, report);
+    // Keep a shareable link to this check.
+    history.replaceState(null, '', '?host=' + encodeURIComponent(report.host) + '#site');
+  } catch (e) {
+    node = message(e.message);
+  }
+  if (mine === latest) siteResult.replaceChildren(node);
+}
+
+form.addEventListener('submit', (event) => {
+  event.preventDefault();
+  const host = input.value.trim();
+  if (host) checkSite(host);
+});
+
+async function checkBrowser() {
+  const target = document.getElementById('browser-result');
+  try {
+    target.replaceChildren(resultBox('Your browser', await api('/api/me')));
+  } catch (e) {
+    target.replaceChildren(message(e.message));
+  }
+}
+
+async function loadTop() {
+  const body = document.querySelector('#top-sites tbody');
+  const summary = document.getElementById('top-summary');
+  let list;
+  try {
+    list = await api('/api/top');
+  } catch (e) {
+    body.replaceChildren(el('tr', null, el('td', { colSpan: 4, className: 'pending' }, e.message)));
+    document.querySelector('#top-stats tbody').replaceChildren(el('tr', null, el('td', { className: 'pending' }, e.message)));
+    return;
+  }
+  const rows = list.sites.map((site) => {
+    const v = VERDICTS[site.verdict];
+    const link = el('a', { href: '?host=' + encodeURIComponent(site.host) + '#site' }, site.domain);
+    link.addEventListener('click', (event) => {
+      event.preventDefault();
+      input.value = site.host;
+      document.getElementById('site').scrollIntoView();
+      checkSite(site.host);
+    });
+    const warning = site.warnings.length ? ' ⚠️' : '';
+    return el('tr', null,
+      el('td', null, String(site.rank)),
+      el('td', null, link),
+      el('td', null, describe(site) + warning),
+      el('td', { className: v.cls }, v.icon + ' ' + v.label));
+  });
+  body.replaceChildren(...rows);
+  if (!rows.length) {
+    body.replaceChildren(el('tr', null, el('td', { colSpan: 4, className: 'good' }, 'Every site scanned negotiated the hybrid.')));
+  }
+  const head = el('tr', null, el('th', null, 'Negotiated'));
+  const lines = [
+    ['hybrid', VERDICTS.pass.icon + ' X25519MLKEM768'],
+    ['p384', VERDICTS.moderate.icon + ' P-384'],
+    ['neither', VERDICTS.fail.icon + ' Neither'],
+  ].map(([key, label]) => ({ key, row: el('tr', null, el('td', null, label)) }));
+  for (const bucket of list.stats) {
+    head.append(el('th', null, 'Top ' + bucket.top.toLocaleString()));
+    for (const line of lines) {
+      const share = bucket.reached ? Math.round(100 * bucket[line.key] / bucket.reached) + '%' : '–';
+      line.row.append(el('td', null, share + ' ', el('small', null, '(' + bucket[line.key].toLocaleString() + ')')));
+    }
+  }
+  document.querySelector('#top-stats thead').replaceChildren(head);
+  document.querySelector('#top-stats tbody').replaceChildren(...lines.map((line) => line.row));
+
+  const when = new Date(list.updated_at * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
+  const reached = list.stats.map((b) => b.reached.toLocaleString() + ' of the top ' + b.top.toLocaleString()).join(' and ');
+  summary.textContent = 'Scanned ' + when + '. Percentages are of the sites that answered a TLS handshake on port 443: ' + reached + '.';
+}
+
+const linked = new URLSearchParams(location.search).get('host');
+if (linked) {
+  input.value = linked;
+  checkSite(linked);
+}
+checkBrowser();
+loadTop();

@@ -1,0 +1,38 @@
+[Unit]
+Description=pqcheck: TLS key exchange checker API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# Edit the hostname to match the certificate. The files are handed to the service as
+# credentials, so it never needs access to /etc/letsencrypt. They are read when the service
+# starts: restart it after each renewal (see README.md for the certbot deploy hook).
+LoadCredential=cert:/etc/letsencrypt/live/p256-api.we-have-a-problem.com/fullchain.pem
+LoadCredential=key:/etc/letsencrypt/live/p256-api.we-have-a-problem.com/privkey.pem
+ExecStart=/usr/local/bin/pqcheck serve \
+    --listen [::]:443 \
+    --tls-cert %d/cert --tls-key %d/key \
+    --allow-origin https://p256.we-have-a-problem.com \
+    --state-dir %S/pqcheck
+Restart=on-failure
+RestartSec=2
+
+DynamicUser=yes
+StateDirectory=pqcheck
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+LimitNOFILE=16384
+
+[Install]
+WantedBy=multi-user.target
