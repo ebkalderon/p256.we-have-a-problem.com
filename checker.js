@@ -37,7 +37,7 @@ async function api(path) {
 }
 
 // A result box for a report from /api/check or /api/me. `subject` is "example.com" or
-// "Your browser".
+// "Your browser" (which also selects the browser wording).
 function resultBox(subject, report) {
   if (report.verdict === 'error') {
     return el('div', { className: 'result' },
@@ -46,7 +46,13 @@ function resultBox(subject, report) {
   const v = VERDICTS[report.verdict];
   const box = el('div', { className: 'result ' + v.cls },
     el('p', null, v.icon + ' ', el('strong', null, v.label + ': '), subject + ' negotiated ', el('code', null, report.group), '.'),
-    el('p', null, el('small', null, EXPLAIN[report.verdict] + ' ' + report.tls_version + (report.cipher ? ', ' + report.cipher : '') + (report.hrr ? ', after a HelloRetryRequest' : '') + '.')));
+    el('p', null, el('small', null, EXPLAIN[report.verdict] + ' The connection used ' + report.tls_version + (report.cipher ? ' with the cipher suite ' + report.cipher : '') + '.')));
+  if (report.hrr) {
+    // A HelloRetryRequest: the server wanted a key exchange the client had not prepared for.
+    box.append(el('p', null, el('small', null, subject === 'Your browser'
+      ? 'Your browser did not offer this key exchange up front. The checker had to ask it to start again with it, which costs an extra round trip, and servers that do not ask may use something weaker.'
+      : 'The site turned down all three key exchanges the checker offered up front and asked it to start again with this one.')));
+  }
   for (const warning of report.warnings) {
     box.append(el('p', null, '⚠️ ' + warning));
   }
