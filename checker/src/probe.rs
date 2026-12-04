@@ -77,8 +77,8 @@ impl std::fmt::Display for ProbeError {
 /// The verdict shown to users, for a probed site or for a browser connecting to us.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Report {
-    /// "pass" (ML-KEM hybrid), "moderate" (P-384, on any TLS version), "fail" (anything else) or
-    /// "error" (no answer).
+    /// "pass" (ML-KEM hybrid), "moderate" (P-384, on any TLS version; shown as "Warning"), "fail"
+    /// (anything else) or "error" (no answer).
     pub verdict: String,
     pub tls_version: Option<String>,
     pub group: Option<String>,

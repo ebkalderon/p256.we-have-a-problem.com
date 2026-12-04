@@ -205,7 +205,7 @@ pub fn render(stats: &Stats) -> String {
 <h2>Browser checks</h2>
 <p>{browser_checks} checks, one per page view.</p>
 {browser_verdicts}
-<table><thead><tr><th>Browser</th><th>Checks</th><th>Pass</th><th>Moderate</th><th>Fail</th></tr></thead><tbody>{by_browser}</tbody></table>
+<table><thead><tr><th>Browser</th><th>Checks</th><th>Pass</th><th>Warning</th><th>Fail</th></tr></thead><tbody>{by_browser}</tbody></table>
 {browser_groups}
 {browser_versions}
 {missing_shares}

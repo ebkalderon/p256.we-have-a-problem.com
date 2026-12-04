@@ -369,8 +369,8 @@ fn tls_report(conn: &rustls::ServerConnection, shares: Option<Vec<u16>>) -> (Rep
     let mut report = Report::new(version, group, cipher, hrr);
     let mut missing_shares = Vec::new();
     // This server asks for the hybrid or P-384 whenever the client lists them. Many servers
-    // instead use a group the client sent a key share for, so a missing share is flagged even
-    // when this handshake got P-384. TLS 1.2 has no key shares.
+    // instead use a group the client sent a key share for, so a missing share is flagged, and
+    // P-384 without a share fails. TLS 1.2 has no key shares.
     if version >= 0x0304 {
         let sent = |wanted: u16| match &shares {
             Some(sent) => Some(sent.contains(&wanted)),
@@ -389,7 +389,19 @@ fn tls_report(conn: &rustls::ServerConnection, shares: Option<Vec<u16>>) -> (Rep
                 continue;
             }
             if sent(wanted) == Some(false) {
-                report.warnings.push(format!("Your browser did not send a key share for {name}."));
+                if wanted == probe::SECP384R1 && group == Some(probe::SECP384R1) {
+                    // P-384 was reached only because this server asked for it. Most servers pick
+                    // from the key shares the client sent, so elsewhere this client ends up on a
+                    // weaker group: that is a fail, not the warning that P-384 otherwise earns.
+                    report.verdict = "fail".into();
+                    report.warnings.push(
+                        "Your browser accepts P-384 but did not send a key share for it. Sites typically won't \
+                         select P-384 unless the client offers it proactively, so this counts as a fail."
+                            .into(),
+                    );
+                } else {
+                    report.warnings.push(format!("Your browser did not send a key share for {name}."));
+                }
                 missing_shares.push(name);
             }
         }

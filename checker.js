@@ -8,7 +8,8 @@ const API = ['localhost', '127.0.0.1'].includes(location.hostname)
 
 const VERDICTS = {
   pass: { cls: 'good', icon: '✅', label: 'Pass' },
-  moderate: { cls: 'warn', icon: '⚠️', label: 'Moderate' },
+  // The API calls this verdict "moderate"; the page shows it as a warning.
+  moderate: { cls: 'warn', icon: '⚠️', label: 'Warning' },
   fail: { cls: 'bad', icon: '❌', label: 'Fail' },
 };
 
@@ -44,11 +45,14 @@ function resultBox(subject, report) {
       el('p', null, el('strong', null, 'No result for ' + subject + '. '), report.error + '.'));
   }
   const v = VERDICTS[report.verdict];
+  // A browser that accepts P-384 but sent no key share for it: the API scores this a fail.
+  const p384Unoffered = report.verdict === 'fail' && report.group_id === 24;
   const box = el('div', { className: 'result ' + v.cls },
     el('p', null, v.icon + ' ', el('strong', null, v.label + ': '), subject + ' negotiated ', el('code', null, report.group), '.'),
-    el('p', null, el('small', null, EXPLAIN[report.verdict] + ' The connection used ' + report.tls_version + (report.cipher ? ' with the cipher suite ' + report.cipher : '') + '.')));
-  if (report.hrr) {
-    // A HelloRetryRequest: the server wanted a key exchange the client had not prepared for.
+    el('p', null, el('small', null, (p384Unoffered ? 'P-384 was used only because this tool forced it.' : EXPLAIN[report.verdict]) + ' The connection used ' + report.tls_version + (report.cipher ? ' with the cipher suite ' + report.cipher : '') + '.')));
+  // A HelloRetryRequest: the server wanted a key exchange the client had not prepared for. The
+  // unoffered P-384 case is explained by the API's own warning below.
+  if (report.hrr && !p384Unoffered) {
     box.append(el('p', null, el('small', null, subject === 'Your browser'
       ? 'Your browser did not offer this key exchange up front. The checker had to ask it to start again with it, which costs an extra round trip, and servers that do not ask may use something weaker.'
       : 'The site turned down all three key exchanges the checker offered up front and asked it to start again with this one.')));
