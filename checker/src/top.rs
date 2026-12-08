@@ -98,7 +98,7 @@ async fn fetch_list(limit: u32) -> Result<(String, Vec<(u32, String)>), String> 
 /// Tranco ranks registrable domains. Many only serve a site on www, so try that second.
 async fn probe_domain(rank: u32, domain: String) -> Option<TopSite> {
     for host in [domain.clone(), format!("www.{domain}")] {
-        if let (_, Ok(observed)) = probe::probe_host(&host).await {
+        if let (_, Ok(observed)) = probe::probe_host(&host, probe::DEFAULT_PORT).await {
             return Some(TopSite { rank, domain, host, report: Report::from_probe(&Ok(observed)) });
         }
     }

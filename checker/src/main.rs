@@ -49,6 +49,7 @@ enum Command {
     Serve(ServeArgs),
     /// Probe one host and print the result as JSON.
     Probe {
+        /// A hostname, optionally with a port: example.com:8443.
         host: String,
         /// Connect to this address instead of resolving the host (for testing; no address checks).
         #[arg(long)]
@@ -98,6 +99,7 @@ const RELOAD_CERT_EVERY: Duration = Duration::from_secs(60 * 60);
 #[derive(Clone, Serialize)]
 struct CheckResponse {
     host: String,
+    port: u16,
     /// The address that was probed. None if the name did not resolve to a public address.
     ip: Option<IpAddr>,
     checked_at: u64,
@@ -141,6 +143,10 @@ fn client_key(ip: IpAddr) -> IpAddr {
     }
 }
 
+fn cache_key(host: &str, port: u16) -> String {
+    format!("{host}:{port}")
+}
+
 impl AppState {
     fn allow(&self, ip: IpAddr) -> bool {
         let mut buckets = self.buckets.lock().unwrap();
@@ -160,9 +166,9 @@ impl AppState {
         true
     }
 
-    fn cached(&self, host: &str) -> Option<CheckResponse> {
+    fn cached(&self, host: &str, port: u16) -> Option<CheckResponse> {
         let cache = self.cache.lock().unwrap();
-        cache.get(host).filter(|(at, _)| at.elapsed() < CACHE_TTL).map(|(_, r)| r.clone())
+        cache.get(&cache_key(host, port)).filter(|(at, _)| at.elapsed() < CACHE_TTL).map(|(_, r)| r.clone())
     }
 
     fn store(&self, response: &CheckResponse) {
@@ -173,12 +179,13 @@ impl AppState {
                 cache.clear();
             }
         }
-        cache.insert(response.host.clone(), (Instant::now(), response.clone()));
+        cache.insert(cache_key(&response.host, response.port), (Instant::now(), response.clone()));
     }
 }
 
 #[derive(Deserialize)]
 struct CheckQuery {
+    /// A hostname or URL, optionally with a port.
     host: String,
 }
 
@@ -187,14 +194,14 @@ async fn check(
     Extension(conn): Extension<ConnInfo>,
     Query(q): Query<CheckQuery>,
 ) -> Response {
-    let host = match probe::normalize_host(&q.host) {
-        Ok(h) => h,
+    let (host, port) = match probe::parse_target(&q.host) {
+        Ok(t) => t,
         Err(e) => {
             state.stats.site_check(SiteCheck::InvalidHostname);
             return error(StatusCode::BAD_REQUEST, &e);
         }
     };
-    if let Some(hit) = state.cached(&host) {
+    if let Some(hit) = state.cached(&host, port) {
         state.stats.site_check(SiteCheck::ServedFromCache);
         return Json(hit).into_response();
     }
@@ -206,10 +213,10 @@ async fn check(
         state.stats.site_check(SiteCheck::Busy);
         return error(StatusCode::SERVICE_UNAVAILABLE, "the checker is busy, try again shortly");
     };
-    let (ip, observed) = probe::probe_host(&host).await;
+    let (ip, observed) = probe::probe_host(&host, port).await;
     let report = Report::from_probe(&observed);
     state.stats.site_check(SiteCheck::Probed(&report));
-    let response = CheckResponse { host, ip, checked_at: top::now(), report };
+    let response = CheckResponse { host, port, ip, checked_at: top::now(), report };
     state.store(&response);
     Json(response).into_response()
 }
@@ -516,14 +523,14 @@ async fn serve(args: ServeArgs) -> Result<(), String> {
 async fn main() {
     let result = match Cli::parse().command {
         Command::Serve(args) => serve(args).await,
-        Command::Probe { host, connect } => match probe::normalize_host(&host) {
-            Ok(host) => {
+        Command::Probe { host, connect } => match probe::parse_target(&host) {
+            Ok((host, port)) => {
                 let (ip, observed) = match connect {
                     Some(addr) => (Some(addr.ip()), probe::probe_addr(addr, &host).await),
-                    None => probe::probe_host(&host).await,
+                    None => probe::probe_host(&host, port).await,
                 };
                 let report = Report::from_probe(&observed);
-                let response = CheckResponse { host, ip, checked_at: top::now(), report };
+                let response = CheckResponse { host, port, ip, checked_at: top::now(), report };
                 println!("{}", serde_json::to_string_pretty(&response).expect("serializable"));
                 Ok(())
             }

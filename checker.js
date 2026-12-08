@@ -78,11 +78,13 @@ async function checkSite(host) {
   let node;
   try {
     const report = await api('/api/check?host=' + encodeURIComponent(host));
-    node = resultBox(report.host, report);
+    // The port is shown, and kept in the link, only when it is not the default.
+    const site = report.port === 443 ? report.host : report.host + ':' + report.port;
+    node = resultBox(site, report);
     // The address the checker connected to: a name can resolve to several, or differently elsewhere.
     if (report.ip) node.append(el('p', null, el('small', null, 'Checked at ' + report.ip + '.')));
     // Keep a shareable link to this check.
-    history.replaceState(null, '', '?host=' + encodeURIComponent(report.host) + '#site');
+    history.replaceState(null, '', '?host=' + encodeURIComponent(site) + '#site');
   } catch (e) {
     node = message(e.message);
   }

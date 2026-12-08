@@ -19,6 +19,9 @@ pub const SECP384R1: u16 = 0x0018;
 pub const X25519: u16 = 0x001D;
 pub const SECP256R1: u16 = 0x0017;
 
+/// The port probed when the user names none.
+pub const DEFAULT_PORT: u16 = 443;
+
 const TLS13: u16 = 0x0304;
 const TLS12: u16 = 0x0303;
 
@@ -55,7 +58,8 @@ pub enum ProbeError {
     Dns(String),
     /// The name resolves only to addresses we refuse to connect to (private, loopback, ...).
     Blocked,
-    Connect(String),
+    /// The port, and why the connection failed.
+    Connect(u16, String),
     Timeout,
     Alert(u8),
     Protocol(String),
@@ -66,7 +70,7 @@ impl std::fmt::Display for ProbeError {
         match self {
             Self::Dns(e) => write!(f, "DNS lookup failed: {e}"),
             Self::Blocked => write!(f, "the name does not resolve to a public address"),
-            Self::Connect(e) => write!(f, "could not connect on port 443: {e}"),
+            Self::Connect(port, e) => write!(f, "could not connect on port {port}: {e}"),
             Self::Timeout => write!(f, "timed out"),
             Self::Alert(a) => write!(f, "the server refused the handshake (TLS alert: {})", alert_name(*a)),
             Self::Protocol(e) => write!(f, "unexpected response: {e}"),
@@ -241,8 +245,14 @@ fn is_public_v6(ip: Ipv6Addr) -> bool {
 }
 
 /// Accept what a person might paste (a hostname, a URL, mixed case, a trailing dot) and return
-/// the bare ASCII hostname.
+/// the bare ASCII hostname, ignoring any port.
 pub fn normalize_host(input: &str) -> Result<String, String> {
+    parse_target(input).map(|(host, _)| host)
+}
+
+/// Like `normalize_host`, but also returns the port: the one given as `host:port` or in a URL,
+/// otherwise 443 (whatever the scheme: a pasted http:// URL means "check this site").
+pub fn parse_target(input: &str) -> Result<(String, u16), String> {
     let s = input.trim();
     if s.is_empty() || s.len() > 300 {
         return Err("enter a hostname, like example.com".into());
@@ -258,7 +268,10 @@ pub fn normalize_host(input: &str) -> Result<String, String> {
             if !d.contains('.') || d.len() > 253 {
                 return Err("enter a full hostname, like example.com".into());
             }
-            Ok(d)
+            match url.port().unwrap_or(DEFAULT_PORT) {
+                0 => Err("port 0 cannot be checked".into()),
+                port => Ok((d, port)),
+            }
         }
         _ => Err("enter a hostname, not an IP address".into()),
     }
@@ -545,8 +558,8 @@ pub async fn read_server_flight<R: AsyncRead + Unpin>(r: &mut R) -> Result<Obser
 pub async fn probe_addr(addr: SocketAddr, sni: &str) -> Result<Observed, ProbeError> {
     let mut stream = match timeout(CONNECT_TIMEOUT, TcpStream::connect(addr)).await {
         Ok(Ok(s)) => s,
-        Ok(Err(e)) => return Err(ProbeError::Connect(e.kind().to_string())),
-        Err(_) => return Err(ProbeError::Connect("timed out".into())),
+        Ok(Err(e)) => return Err(ProbeError::Connect(addr.port(), e.kind().to_string())),
+        Err(_) => return Err(ProbeError::Connect(addr.port(), "timed out".into())),
     };
     let hello = client_hello(sni);
     let exchange = async {
@@ -556,8 +569,8 @@ pub async fn probe_addr(addr: SocketAddr, sni: &str) -> Result<Observed, ProbeEr
     timeout(HANDSHAKE_TIMEOUT, exchange).await.unwrap_or(Err(ProbeError::Timeout))
 }
 
-async fn resolve(host: &str) -> Result<Vec<SocketAddr>, ProbeError> {
-    let addrs: Vec<SocketAddr> = match timeout(CONNECT_TIMEOUT, tokio::net::lookup_host((host, 443))).await {
+async fn resolve(host: &str, port: u16) -> Result<Vec<SocketAddr>, ProbeError> {
+    let addrs: Vec<SocketAddr> = match timeout(CONNECT_TIMEOUT, tokio::net::lookup_host((host, port))).await {
         Ok(Ok(a)) => a.collect(),
         Ok(Err(_)) => return Err(ProbeError::Dns("no such host".into())),
         Err(_) => return Err(ProbeError::Dns("timed out".into())),
@@ -574,11 +587,11 @@ async fn resolve(host: &str) -> Result<Vec<SocketAddr>, ProbeError> {
     Ok(public)
 }
 
-/// Probe `host` (already normalized) on port 443: one probe, and one retry if it fails. Also
+/// Probe `host` (already normalized) on `port`: one probe, and one retry if it fails. Also
 /// returns the address the result is for, if the name resolved to one we may connect to. Only
 /// vetted public addresses are ever returned, so this cannot disclose internal DNS answers.
-pub async fn probe_host(host: &str) -> (Option<IpAddr>, Result<Observed, ProbeError>) {
-    let addrs = match resolve(host).await {
+pub async fn probe_host(host: &str, port: u16) -> (Option<IpAddr>, Result<Observed, ProbeError>) {
+    let addrs = match resolve(host, port).await {
         Ok(addrs) => addrs,
         Err(e) => return (None, Err(e)),
     };
@@ -775,6 +788,28 @@ mod tests {
         assert_eq!(normalize_host("bücher.example").unwrap(), "xn--bcher-kva.example");
         for bad in ["", "localhost", "127.0.0.1", "[::1]", "2130706433", "ftp://example.com", "a b.com"] {
             assert!(normalize_host(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn ports_are_parsed() {
+        let target = |s: &str| parse_target(s).unwrap();
+        assert_eq!(target("example.com"), ("example.com".into(), 443));
+        assert_eq!(target("Example.com.:8443"), ("example.com".into(), 8443));
+        assert_eq!(target("https://example.com:8443/path"), ("example.com".into(), 8443));
+        assert_eq!(target("example.com:443"), ("example.com".into(), 443));
+        // A pasted http:// URL still means the site's TLS port.
+        assert_eq!(target("http://example.com/"), ("example.com".into(), 443));
+        assert_eq!(target("example.com:65535"), ("example.com".into(), 65535));
+        for bad in [
+            "example.com:0",
+            "example.com:65536",
+            "example.com:-1",
+            "example.com:https",
+            "localhost:8443",
+            "127.0.0.1:8443",
+        ] {
+            assert!(parse_target(bad).is_err(), "{bad}");
         }
     }
 }
