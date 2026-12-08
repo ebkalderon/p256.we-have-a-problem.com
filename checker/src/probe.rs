@@ -574,21 +574,26 @@ async fn resolve(host: &str) -> Result<Vec<SocketAddr>, ProbeError> {
     Ok(public)
 }
 
-/// Probe `host` (already normalized) on port 443: one probe, and one retry if it fails.
-pub async fn probe_host(host: &str) -> Result<Observed, ProbeError> {
-    let addrs = resolve(host).await?;
+/// Probe `host` (already normalized) on port 443: one probe, and one retry if it fails. Also
+/// returns the address the result is for, if the name resolved to one we may connect to. Only
+/// vetted public addresses are ever returned, so this cannot disclose internal DNS answers.
+pub async fn probe_host(host: &str) -> (Option<IpAddr>, Result<Observed, ProbeError>) {
+    let addrs = match resolve(host).await {
+        Ok(addrs) => addrs,
+        Err(e) => return (None, Err(e)),
+    };
     let first = probe_addr(addrs[0], host).await;
     if first.is_ok() {
-        return first;
+        return (Some(addrs[0].ip()), first);
     }
     // Retry on the other address family if there is one, since hosts without working IPv6 (or
     // IPv4) are common; otherwise on the same address.
     let retry_addr = addrs.iter().find(|a| a.is_ipv6() != addrs[0].is_ipv6()).unwrap_or(&addrs[0]);
     tokio::time::sleep(Duration::from_millis(300)).await;
     match probe_addr(*retry_addr, host).await {
-        Ok(o) => Ok(o),
+        Ok(o) => (Some(retry_addr.ip()), Ok(o)),
         // Report the first failure: it is for the preferred address.
-        Err(_) => first,
+        Err(_) => (Some(addrs[0].ip()), first),
     }
 }
 

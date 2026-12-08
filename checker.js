@@ -79,6 +79,8 @@ async function checkSite(host) {
   try {
     const report = await api('/api/check?host=' + encodeURIComponent(host));
     node = resultBox(report.host, report);
+    // The address the checker connected to: a name can resolve to several, or differently elsewhere.
+    if (report.ip) node.append(el('p', null, el('small', null, 'Checked at ' + report.ip + '.')));
     // Keep a shareable link to this check.
     history.replaceState(null, '', '?host=' + encodeURIComponent(report.host) + '#site');
   } catch (e) {

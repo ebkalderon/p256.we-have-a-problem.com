@@ -98,6 +98,8 @@ const RELOAD_CERT_EVERY: Duration = Duration::from_secs(60 * 60);
 #[derive(Clone, Serialize)]
 struct CheckResponse {
     host: String,
+    /// The address that was probed. None if the name did not resolve to a public address.
+    ip: Option<IpAddr>,
     checked_at: u64,
     #[serde(flatten)]
     report: Report,
@@ -204,9 +206,10 @@ async fn check(
         state.stats.site_check(SiteCheck::Busy);
         return error(StatusCode::SERVICE_UNAVAILABLE, "the checker is busy, try again shortly");
     };
-    let report = Report::from_probe(&probe::probe_host(&host).await);
+    let (ip, observed) = probe::probe_host(&host).await;
+    let report = Report::from_probe(&observed);
     state.stats.site_check(SiteCheck::Probed(&report));
-    let response = CheckResponse { host, checked_at: top::now(), report };
+    let response = CheckResponse { host, ip, checked_at: top::now(), report };
     state.store(&response);
     Json(response).into_response()
 }
@@ -515,11 +518,12 @@ async fn main() {
         Command::Serve(args) => serve(args).await,
         Command::Probe { host, connect } => match probe::normalize_host(&host) {
             Ok(host) => {
-                let observed = match connect {
-                    Some(addr) => probe::probe_addr(addr, &host).await,
+                let (ip, observed) = match connect {
+                    Some(addr) => (Some(addr.ip()), probe::probe_addr(addr, &host).await),
                     None => probe::probe_host(&host).await,
                 };
-                let response = CheckResponse { host, checked_at: top::now(), report: Report::from_probe(&observed) };
+                let report = Report::from_probe(&observed);
+                let response = CheckResponse { host, ip, checked_at: top::now(), report };
                 println!("{}", serde_json::to_string_pretty(&response).expect("serializable"));
                 Ok(())
             }
