@@ -60,9 +60,13 @@
 
 <p style="text-align: center"><strong>3rd December 2026</strong></p>
 
-<p>The NSA has <a href="https://www.nsa.gov/Press-Room/Press-Releases-Statements/Press-Release-View/Article/4662430/nsa-advises-immediate-transition-to-post-quantum-cryptography-to-protect-nation/">advised an immediate transition to post-quantum cryptography</a>, citing &ldquo;recent discoveries that impact the security of some cryptographic systems currently in use&rdquo;. The discoveries are not yet public. The advisory singles out elliptic curves other than P-384 and P-521, which <a href="https://words.filippo.io/nsa-advisory/">points</a> at widely used curves like P-256 and X25519.</p>
+<p>The NSA has <a href="https://www.nsa.gov/Press-Room/Press-Releases-Statements/Press-Release-View/Article/4662430/nsa-advises-immediate-transition-to-post-quantum-cryptography-to-protect-nation/">advised an immediate transition to post-quantum cryptography</a>, citing &ldquo;recent discoveries that impact the security of some cryptographic systems currently in use&rdquo;.</p>
 
-<p>Network traffic can be recorded, stored and attacked later. Enabling post-quantum key exchange mitigates this threat. Read more in <a href="https://blog.mozilla.org/en/mozilla/post-quantum-transition/">Mozilla's announcement</a>, the <a href="https://openai.com/index/joint-statement-post-quantum-cryptography/">joint industry statement</a> and <a href="https://blog.cloudflare.com/project-quantum-leap/">Cloudflare's plan</a>.</p>
+<p>The advisory singles out elliptic curves other than P-384 and P-521. That <a href="https://words.filippo.io/nsa-advisory/">points</a> at widely used curves like P-256 and X25519.</p>
+
+<p>Traffic recorded today could be attacked later. Ensuring browsers and sites support post-quantum key exchange protects against this.</p>
+
+<p>Read more in <a href="https://blog.mozilla.org/en/mozilla/post-quantum-transition/">Mozilla's announcement</a>, the <a href="https://openai.com/index/joint-statement-post-quantum-cryptography/">joint industry statement</a> and <a href="https://blog.cloudflare.com/project-quantum-leap/">Cloudflare's plan</a>.</p>
 
 <p>This page has three scores for a TLS key exchange:</p>
 <ul>
@@ -75,9 +79,9 @@
 
 <div id="browser-result" aria-live="polite"><p class="pending">Checking…</p></div>
 
-<p>Browsers have supported <code>X25519MLKEM768</code> for some time: <a href="https://www.firefox.com/en-US/firefox/132.0/releasenotes/">Firefox since version 132</a> (October 2024), <a href="https://security.googleblog.com/2024/09/a-new-path-for-kyber-on-web.html">Chrome</a> and <a href="https://learn.microsoft.com/en-us/deployedge/microsoft-edge-relnote-archive-stable-channel#version-1310290348-november-14-2024">Edge</a> since version 131 (November 2024), and <a href="https://support.apple.com/en-us/122756">Safari since iOS 26 and macOS 26</a> (September 2025). If your browser is up to date and does not pass, the likely cause is a middlebox or endpoint protection software intercepting your connections.</p>
+<p>All major browsers have supported <code>X25519MLKEM768</code> for years (<a href="https://www.firefox.com/en-US/firefox/132.0/releasenotes/">Firefox</a>, <a href="https://security.googleblog.com/2024/09/a-new-path-for-kyber-on-web.html">Chrome</a>, <a href="https://learn.microsoft.com/en-us/deployedge/microsoft-edge-relnote-archive-stable-channel#version-1310290348-november-14-2024">Edge</a>, <a href="https://support.apple.com/en-us/122756">Safari</a>). If your browser is up to date and does not pass, the likely cause is a middlebox or endpoint protection software intercepting your connections.</p>
 
-<p>To test curl, run <code>curl https://p256-api.we-have-a-problem.com/api/me</code> and read the <code>verdict</code> and <code>group</code> it reports.</p>
+<p>To test curl or other tools, run <code>curl https://p256-api.we-have-a-problem.com/api/me</code> and read the <code>verdict</code> and <code>group</code> it reports.</p>
 
 <h2 id="top"><a href="#top">How the top sites score</a></h2>
 
@@ -106,7 +110,14 @@
 
 <p>The checker offers the site <code>X25519MLKEM768</code>, <code>P-384</code> and <code>X25519</code> in a single TLS handshake and reports the one it picks. A site that negotiates TLS 1.2 also gets a warning, as post-quantum key exchange needs TLS 1.3.</p>
 
-<p>If your site does not pass, enable <code>X25519MLKEM768</code>. If you cannot yet, prefer <code>P-384</code> over X25519 and P-256, which works on TLS 1.2 servers too. Either way, automate certificate renewal, for example with ACME, so that certificates can be replaced quickly when post-quantum certificates arrive in 2027. <a href="https://blog.mozilla.org/en/mozilla/post-quantum-transition/">Mozilla's announcement</a> gives the reasoning behind these steps.</p>
+<p>If your site does not pass:</p>
+<ul>
+  <li>Enable <code>X25519MLKEM768</code>.</li>
+  <li>If you cannot yet, prefer <code>P-384</code> over X25519 and P-256. P-384 is supported even on TLS 1.2 servers.</li>
+  <li>Either way, make sure your site's certificate renewal is automated, for example with an <a href="https://letsencrypt.org/docs/client-options/">ACME client</a>, ready for post-quantum certificates in 2027.</li>
+</ul>
+
+<p><a href="https://blog.mozilla.org/en/mozilla/post-quantum-transition/">Mozilla's announcement</a> gives the reasoning behind these steps.</p>
 
 <details>
 <summary>Enabling it in TLS libraries and web servers</summary>
@@ -145,7 +156,7 @@
 
 <hr>
 
-<p>Site published by <a href="https://github.com/dennisjackson">Dennis Jackson</a>. This site is the work of <a href="https://github.com/galadran/p256.we-have-a-problem.com/graphs/contributors">contributors</a> from the community. <a href="https://github.com/galadran/p256.we-have-a-problem.com">PRs are welcome</a>. Licensed under the <a href="https://github.com/galadran/p256.we-have-a-problem.com/blob/main/LICENSE">Apache License, Version 2.0</a>.</p>
+<p>Published by <a href="https://github.com/dennisjackson">Dennis Jackson</a> with <a href="https://github.com/galadran/p256.we-have-a-problem.com/graphs/contributors">contributors</a> from the community. <a href="https://github.com/galadran/p256.we-have-a-problem.com">PRs are welcome</a>. Licensed under the <a href="https://github.com/galadran/p256.we-have-a-problem.com/blob/main/LICENSE">Apache License, Version 2.0</a>.</p>
 
 </div>
 </body>
